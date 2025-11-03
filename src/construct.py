@@ -1,6 +1,7 @@
 import numpy as np
 import argparse
 import os, sys
+import time
 sys.path.append('../indices/')
 import pdb
 import argparse
@@ -38,8 +39,12 @@ gpu_usage =0.9
 load_epoch = 0
 t1 = time.time()
 for r in range(R):
+    rep_start = time.time()
+    print(f"[construct] Starting repetition {r+1}/{R} "
+          f"(dataset={datasetName}, epochs={n_epochs}, B={B}, K={K}, batch_size={batch_size})")
     trainIndex(lookups_loc, train_data_loc, datasetName, model_save_loc, batch_size, B, feat_dim, hidden_dim, logfile,
                     r, gpu, gpu_usage, load_epoch, K, n_epochs)
+    print(f"[construct] Finished repetition {r+1}/{R} in {time.time()-rep_start:.1f} s")
 
 print ("Training finished in: ",time.time()-t1, " sec")
-
+print(f"[construct] checkpoints written to {model_save_loc} for dataset={datasetName}, epochs={n_epochs}, R={R}, B={B}, K={K}")

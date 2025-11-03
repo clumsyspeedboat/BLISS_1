@@ -1,6 +1,6 @@
-tensorflow-gpu>=2.7.1
+tensorflow==2.16.1
 cython==0.29.24
 matplotlib
 tqdm
-sklearn==1.0.1
+scikit-learn==1.5.2
 numpy

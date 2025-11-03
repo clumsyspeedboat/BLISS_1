@@ -38,8 +38,11 @@ def Index(B,R,datasetName, load_epoch, K):
     print ("model loaded")
     # print (lookups_loc+'epoch_'+str(load_epoch))
 
-    datapath = train_data_loc + '/fulldata.dat'
-    dataset = tf.data.Dataset.from_tensor_slices(getFulldata(datasetName, datapath).astype(np.float32))
+    datapath = train_data_loc
+    full_data = getFulldata(datasetName, datapath)
+    if full_data is None:
+        raise RuntimeError(f"Unable to load training data for {datasetName} from {datapath}")
+    dataset = tf.data.Dataset.from_tensor_slices(full_data.astype(np.float32))
     dataset = dataset.batch(batch_size = batch_size)
     iterator = iter(dataset)
     print("data loaded")
@@ -95,5 +98,6 @@ def Index(B,R,datasetName, load_epoch, K):
         print ("check indexing issue", r)
     t3 = time.time()
     print("indexed and saved in time: ", t3-t2)
+    print(f"[index] lookups saved under {folder_path} (dataset={datasetName}, epoch={load_epoch}, R={R}, B={B})")
 
 Index(B, R, datasetName, n_epochs, K)

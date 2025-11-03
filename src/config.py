@@ -5,6 +5,7 @@ class config:
             'spacev1b':{'N':10**9, 'd':100, 'metric': 'L2', 'dt':'int8'},
             'glove': {'N':1183514, 'd':100 , 'metric': 'cosine', 'dt':'float32'},           
             'sift': {'N':1000000, 'd':128 , 'metric': 'L2', 'dt':'float32'},
-            'yandex': {'N':10**9, 'd':200 , 'metric': 'IP', 'dt':'float32'}
+            'yandex': {'N':10**9, 'd':200 , 'metric': 'IP', 'dt':'float32'},
+	    'dummyhdf5': {'N': 5000, 'd': 32, 'metric': 'cosine', 'dt': 'float32'}
             }  
     

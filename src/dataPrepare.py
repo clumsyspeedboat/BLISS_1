@@ -31,6 +31,7 @@ def getTraindata(dataname):
         del fulldata
 
 def getFulldata(dataname, datapath):
+    print(f"[getFulldata] dataname={dataname}, datapath={datapath}")
     if dataname == 'glove':
         if os.path.exists(datapath+'fulldata.dat'):
             dt = config.DATASET[dataname]['dt'] 
@@ -55,6 +56,38 @@ def getFulldata(dataname, datapath):
             savememmap(datapath+'fulldata.dat', data)
             np.save(datapath+'norms.npy', norms)
             return data
+    # Generic handler: attempt to read from memmap or dataset-specific HDF5
+    dt = config.DATASET[dataname]['dt']
+    N = config.DATASET[dataname]['N']
+    d = config.DATASET[dataname]['d']
+    memmap_path = datapath + 'fulldata.dat'
+    if os.path.exists(memmap_path):
+        print(f"[getFulldata] loading memmap from {memmap_path}")
+        return np.array(np.memmap(memmap_path, dtype=dt, mode='c', shape=(N, d)))
+    h5_path = datapath + f"{dataname}.hdf5"
+    if os.path.exists(h5_path):
+        print(f"[getFulldata] loading HDF5 from {h5_path}")
+        with h5py.File(h5_path, 'r') as f:
+            train = np.array(f.get('train'))
+        norms = np.linalg.norm(train, axis=1)
+        savememmap(memmap_path, train)
+        np.save(datapath + 'norms.npy', norms)
+        return train
+    train_npy = datapath + 'train.npy'
+    if os.path.exists(train_npy):
+        print(f"[getFulldata] loading train.npy from {train_npy}")
+        arr = np.load(train_npy)
+        if arr.shape[1] != d:
+            arr = arr.astype(dt, copy=False)
+        if arr.shape != (N, d):
+            pad = np.zeros((N, d), dtype=dt)
+            rows = min(N, arr.shape[0])
+            pad[:rows, :arr.shape[1]] = arr[:rows]
+            arr = pad
+        savememmap(memmap_path, arr)
+        return arr
+    print("[getFulldata] no data found; returning None")
+    return None
 
 def getQueries(dataname):
     datapath = '../../data/{}/'.format(dataname)
@@ -79,6 +112,22 @@ def getQueries(dataname):
             np.save(datapath+'queries.npy', queries)
             np.save(datapath+ 'neighbors100.npy', neighbors100)
         return [queries, neighbors100]
+
+    queries_path = datapath+'queries.npy'
+    neighbors_path = datapath+'neighbors100.npy'
+    if os.path.exists(queries_path) and os.path.exists(neighbors_path):
+        queries = np.load(queries_path)
+        neighbors100 = np.load(neighbors_path)
+        return [queries, neighbors100]
+    h5_path = datapath + f"{dataname}.hdf5"
+    if os.path.exists(h5_path):
+        with h5py.File(h5_path, 'r') as f:
+            queries = np.array(f.get('test'))
+            neighbors100 = np.array(f.get('neighbors'))
+        np.save(queries_path, queries)
+        np.save(neighbors_path, neighbors100)
+        return [queries, neighbors100]
+    return None
 
 # if dataname == 'deep-1b':
 #     import subprocess
@@ -109,5 +158,3 @@ def getQueries(dataname):
 
 #     DATASET = {'name':'deep-1b','N':10**9, 'd':96, 'metric': 'ip', 'dt':'float32', 
 #                     'fullpath':'../../data/deep-1b/fulldata.dat', 'trainpath':'../../data/deep-1b/traindata.dat'}
-
-

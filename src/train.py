@@ -20,14 +20,18 @@ def trainIndex(lookups_loc, train_data_loc, datasetName, model_save_loc, batch_s
     x_train = np.load(train_data_loc+'train.npy')
     y_train = np.load(train_data_loc+'groundTruth.npy')
     N = x_train.shape[0]
+    print(f"[BLISS_1][rep {r}] Loaded training data: x_train={x_train.shape}, y_train={y_train.shape}, "
+          f"N={N}, batch_size={batch_size}, epochs={n_epochs}, top_k={k2}")
     if not os.path.exists(lookups_loc+'epoch_'+str(load_epoch)+'/'):  
         os.makedirs(lookups_loc+'epoch_'+str(load_epoch)+'/')
     create_universal_lookups(r, B, N, lookups_loc+'epoch_'+str(load_epoch)+'/')
+    lookup_path = lookups_loc+'epoch_'+str(load_epoch)+'/bucket_order_'+str(r)+'.npy'
+    print(f"[BLISS_1][rep {r}] Initial lookup path: {lookup_path}")
 
     if load_epoch==0:
-        lookup = tf.Variable(np.load(lookups_loc+'epoch_'+str(load_epoch)+'/bucket_order_'+str(r)+'.npy')[:N])
+        lookup = tf.Variable(np.load(lookup_path)[:N])
     else:
-        lookup = tf.Variable(np.load(lookups_loc+'epoch_'+str(load_epoch)+'/bucket_order_'+str(r)+'.npy')[:N])
+        lookup = tf.Variable(np.load(lookup_path)[:N])
 
     temp = tf.constant(np.arange(batch_size*100)//100)
 
@@ -93,9 +97,14 @@ def trainIndex(lookups_loc, train_data_loc, datasetName, model_save_loc, batch_s
 
 
     n_steps_per_epoch = N//batch_size
+    reassign_every = 5
+    print(f"[BLISS_1][rep {r}] Training setup: steps_per_epoch={n_steps_per_epoch}, "
+          f"reassign_every={reassign_every}, hidden_dim={hidden_dim}, B={B}")
+    epoch_stats = []
 
     for curr_epoch in range(load_epoch+1,load_epoch+n_epochs+1):
         count = 0
+        epoch_train_start = time.time()
         
         for j in range(n_steps_per_epoch):
             start_idx = j*batch_size
@@ -119,7 +128,15 @@ def trainIndex(lookups_loc, train_data_loc, datasetName, model_save_loc, batch_s
         logging.info('finished epoch '+str(curr_epoch))
         logging.info('total time elapsed so far: '+str(total_time))
         logging.info('###################################')
-        if curr_epoch%5==0:
+        epoch_train_time = time.time() - epoch_train_start
+        epoch_record = {
+            "epoch": curr_epoch,
+            "train_sec": epoch_train_time,
+            "reassign_sec": None,
+            "inference_sec": None,
+            "load_stats": None,
+        }
+        if curr_epoch%reassign_every==0:
             params = sess.run([W1,b1,W2,b2])
             np.savez_compressed(model_save_loc+'/r_'+str(r)+'_epoch_'+str(curr_epoch)+'.npz',
                 W1=params[0], 
@@ -128,7 +145,7 @@ def trainIndex(lookups_loc, train_data_loc, datasetName, model_save_loc, batch_s
                 b2=params[3])
             del params
             #######################################
-            begin_time = time.time()
+            infer_start = time.time()
             
             top_preds = np.zeros([N,k2], dtype=int)
             start_idx = 0
@@ -138,10 +155,11 @@ def trainIndex(lookups_loc, train_data_loc, datasetName, model_save_loc, batch_s
             ##
             # top_preds[start_idx:] = sess.run(top_buckets, feed_dict={x:x_train[start_idx:]})
             ##
-            print(time.time()-begin_time)
+            infer_time = time.time()-infer_start
             ##################################### 
             counts = np.zeros(B+1, dtype=int)
             bucket_order = np.zeros(N, dtype=int)
+            assign_start = time.time()
             for i in range(N):
                 bucket = top_preds[i, np.argmin(counts[top_preds[i]+1])] 
                 bucket_order[i] = bucket
@@ -149,6 +167,7 @@ def trainIndex(lookups_loc, train_data_loc, datasetName, model_save_loc, batch_s
             ###
             nothing = sess.run(tf.compat.v1.assign(lookup,bucket_order))
             ###
+            bucket_counts = counts[1:]
             counts = np.cumsum(counts)
             rolling_counts = np.zeros(B, dtype=int)
             class_order = np.zeros(N,dtype=int)
@@ -165,6 +184,35 @@ def trainIndex(lookups_loc, train_data_loc, datasetName, model_save_loc, batch_s
             # np.save(folder_path+'/counts_'+str(r)+'.npy', counts)
             # np.save(folder_path+'/bucket_order_'+str(r)+'.npy', bucket_order)
             ################
-            begin_time = time.time()
-
-
+            reassign_time = time.time()-assign_start
+            if bucket_counts.size:
+                load_stats = (
+                    int(bucket_counts.min()),
+                    float(bucket_counts.mean()),
+                    int(bucket_counts.max()),
+                )
+            else:
+                load_stats = None
+            epoch_record.update(
+                {
+                    "reassign_sec": infer_time + reassign_time,
+                    "inference_sec": infer_time,
+                    "load_stats": load_stats,
+                }
+            )
+        epoch_stats.append(epoch_record)
+    summary_lines = [f"[BLISS_1][rep {r}] Epoch summary:"]
+    for stat in epoch_stats:
+        line = f"  epoch {stat['epoch']:02d}: train={stat['train_sec']:.1f}s"
+        if stat["reassign_sec"] is not None:
+            if stat["load_stats"] is not None:
+                load_min, load_mean, load_max = stat["load_stats"]
+                load_fragment = f", load(min/mean/max)={load_min}/{load_mean:.1f}/{load_max}"
+            else:
+                load_fragment = ""
+            line += (
+                f", reassign={stat['reassign_sec']:.1f}s "
+                f"(infer={stat['inference_sec']:.1f}s){load_fragment}"
+            )
+        summary_lines.append(line)
+    print("\n".join(summary_lines))
